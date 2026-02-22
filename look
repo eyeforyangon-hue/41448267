@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <title>SET 2D Mobile</title>
+    
+    <style>
+        :root {
+            --bg: #0f172a;
+            --card: #1e293b;
+            --primary: #22c55e;
+            --accent: #38bdf8;
+            --text: #f8fafc;
+            --danger: #f43f5e;
+        }
+
+        body {
+            font-family: -apple-system, system-ui, sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            margin: 0;
+            display: flex;
+            justify-content: center;
+            padding: 20px;
+        }
+
+        .app-container {
+            width: 100%;
+            max-width: 450px;
+        }
+
+        .main-card {
+            background: var(--card);
+            border-radius: 24px;
+            padding: 30px;
+            text-align: center;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.4);
+            margin-bottom: 20px;
+        }
+
+        .label { font-size: 14px; color: #94a3b8; text-transform: uppercase; letter-spacing: 1px; }
+        
+        .result-2d {
+            font-size: 96px;
+            font-weight: 800;
+            color: var(--primary);
+            margin: 10px 0;
+            line-height: 1;
+        }
+
+        .set-price { font-size: 18px; margin-bottom: 25px; color: var(--accent); }
+
+        .btn-group { display: flex; flex-direction: column; gap: 10px; }
+
+        button {
+            border: none;
+            border-radius: 14px;
+            padding: 16px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: 0.2s;
+        }
+
+        .btn-refresh { background: var(--primary); color: #064e3b; }
+        .btn-secondary { background: #334155; color: var(--text); }
+        button:active { transform: scale(0.96); opacity: 0.8; }
+
+        .history-section {
+            background: var(--card);
+            border-radius: 20px;
+            padding: 20px;
+        }
+
+        .history-item {
+            display: flex;
+            justify-content: space-between;
+            padding: 12px 0;
+            border-bottom: 1px solid #334155;
+        }
+
+        .history-item:last-child { border: none; }
+    </style>
+</head>
+<body>
+
+<div class="app-container">
+    <div class="main-card">
+        <div class="label" id="current-date">Fetching...</div>
+        <div class="result-2d" id="display-2d">--</div>
+        <div class="set-price" id="display-set">SET Close: --</div>
+
+        <div class="btn-group">
+            <button class="btn-refresh" onclick="fetchData()">Refresh Data</button>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                <button class="btn-secondary" onclick="exportCSV()">CSV</button>
+                <button class="btn-secondary" onclick="clearData()" style="color: var(--danger)">Clear</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="history-section">
+        <div class="label" style="margin-bottom: 10px;">Recent History</div>
+        <div id="history-list"></div>
+    </div>
+</div>
+
+<script>
+    const API = "https://query1.finance.yahoo.com/v8/finance/chart/%5ESET.BK?interval=1d&range=5d";
+    const PROXY = "https://api.allorigins.win/get?url=";
+
+    async function fetchData() {
+        const btn = document.querySelector('.btn-refresh');
+        btn.innerText = "Loading...";
+        
+        try {
+            const response = await fetch(PROXY + encodeURIComponent(API));
+            const json = await response.json();
+            const data = JSON.parse(json.contents);
+            
+            const result = data.chart.result[0];
+            const closes = result.indicators.quote[0].close.filter(v => v !== null);
+            const timestamps = result.timestamp;
+            
+            const lastPrice = closes[closes.length - 1];
+            const lastTime = new Date(timestamps[timestamps.length - 1] * 1000);
+            
+            const dateStr = lastTime.toLocaleDateString('en-GB', { day:'2-digit', month:'short' });
+            const twoDigit = Math.floor(lastPrice).toString().slice(-2).padStart(2, '0');
+
+            // UI Update
+            document.getElementById('display-2d').innerText = twoDigit;
+            document.getElementById('display-set').innerText = `SET Index: ${lastPrice.toFixed(2)}`;
+            document.getElementById('current-date').innerText = lastTime.toDateString();
+
+            saveLocal(dateStr, lastPrice.toFixed(2), twoDigit);
+        } catch (err) {
+            alert("API Error. Please try again.");
+            console.error(err);
+        } finally {
+            btn.innerText = "Refresh Data";
+        }
+    }
+
+    function saveLocal(date, set, val) {
+        let history = JSON.parse(localStorage.getItem('set_history')) || [];
+        if (!history.find(h => h.date === date)) {
+            history.unshift({date, set, val});
+            localStorage.setItem('set_history', JSON.stringify(history.slice(0, 7)));
+            loadHistory();
+        }
+    }
+
+    function loadHistory() {
+        const history = JSON.parse(localStorage.getItem('set_history')) || [];
+        document.getElementById('history-list').innerHTML = history.map(h => `
+            <div class="history-item">
+                <span>${h.date}</span>
+                <span style="color: #94a3b8;">${h.set}</span>
+                <b style="color: var(--primary)">${h.val}</b>
+            </div>
+        `).join('');
+    }
+
+    function exportCSV() {
+        const data = JSON.parse(localStorage.getItem('set_history')) || [];
+        if(!data.length) return alert("No data");
+        let csv = "Date,SET,2D\n" + data.map(r => `${r.date},${r.set},${r.val}`).join("\n");
+        const blob = new Blob([csv], { type: 'text/csv' });
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.setAttribute('href', url);
+        a.setAttribute('download', 'set_history.csv');
+        a.click();
+    }
+
+    function clearData() {
+        if(confirm("Delete history?")) {
+            localStorage.removeItem('set_history');
+            loadHistory();
+        }
+    }
+
+    // Initialize
+    loadHistory();
+    fetchData();
+</script>
+</body>
+</html>
